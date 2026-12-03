@@ -1,6 +1,7 @@
 // 阅读状态：书架、当前书、进度。侧边栏和状态栏悬停窗共用一份，进度互通。
 import { deleteBook, listShelf, loadChapters, patchShelf, saveBook } from './db.js';
 import { importBook, SUPPORTED_EXTS } from '../core/book.js';
+import { chapterParas } from '../core/html.js';
 
 const CURRENT_KEY = 'dsh-plugin-novel-reader:current';
 const PROGRESS_SAVE_MS = 800;
@@ -42,7 +43,8 @@ function rememberCurrent(id) {
 
 function ratioOf(book, progress) {
   const chapter = book.chapters[progress.chapter];
-  const within = chapter && chapter.paras.length > 0 ? (progress.para + (progress.frac ?? 0)) / chapter.paras.length : 0;
+  const total = chapter === undefined ? 0 : chapterParas(chapter).length;
+  const within = total > 0 ? (progress.para + (progress.frac ?? 0)) / total : 0;
   return Math.min(1, (progress.chapter + within) / book.chapters.length);
 }
 

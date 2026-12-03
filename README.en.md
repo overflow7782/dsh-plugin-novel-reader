@@ -29,6 +29,7 @@ A DeepSeek Harness plugin · read novels in the status bar
 | **Boss key** | `Shift+F1` by default — dismisses the peek window and closes the "Novels" sidebar tab; right-clicking the peek window only dismisses it |
 | **Collapse the top bar** | `Shift+F2` by default, or the small arrow at the top-right of the peek window: the button row folds away and the text fills the whole window; hover the little bar at the top edge to bring it back. There is a switch in the settings too |
 | **Formats** | `txt` (UTF-8 / GBK / GB18030 / UTF-16, split on chapter headings, falling back to length) · `epub` (nav first, then NCX) |
+| **epub images** | Illustrations in the text render in their original position: JPEG / PNG / GIF / WebP / BMP / AVIF all work, both package-relative paths and inline `data:` URIs. Images scale to the available width and never break the layout. Remote images are never fetched (the plugin makes no network requests); SVG drawings are skipped, but a bitmap wrapped in an `<svg>` is still picked out and shown |
 | **Appearance** | Font size, line and paragraph spacing, typeface, first-line indent, text color; separate colors for the shelf and TOC overlays; the glass uses the same scale and formula as `dsh-plugin-wallpaper-engine` and can sync to it in one click |
 | **Disguise as the composer** (beta) | The peek window borrows the composer card's own fill and blur and drops its border and shadow, so it reads as an extension of the input box |
 
@@ -77,7 +78,6 @@ Planned features — suggestions welcome.
 | **Bookmarks and notes** | Position bookmarks, highlights, short notes, exportable as Markdown |
 | **In-book search** | Full-text search inside a book, jump straight to a hit |
 | **Text to speech** | Read the current paragraph aloud, following along with the auto-scroll |
-| **epub images** | Render the illustrations embedded in an epub |
 | **Reading stats** | Words read today, streak, shown in settings |
 
 ## Data and privacy

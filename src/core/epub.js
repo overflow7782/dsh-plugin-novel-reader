@@ -1,6 +1,7 @@
 // EPUB 解析：container.xml → OPF（元数据 / manifest / spine）→ 目录（nav 或 NCX）→ 按 spine 读正文。
 import { readZip } from './zip.js';
-import { decodeEntities, htmlHeading, htmlToParas } from './html.js';
+import { decodeEntities, htmlHeading, htmlToBlocks } from './html.js';
+import { IMAGE_BUDGET_BYTES, IMAGE_MAX_BYTES, dataUriOf, srcKind } from './image.js';
 
 function xmlAttr(tag, name) {
   const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag);
@@ -34,6 +35,26 @@ export function resolvePath(base, rel) {
   return out.join('/');
 }
 
+/** 没有插图的章节照旧只存 paras（和以前一模一样，已存的书不用迁移）；有插图的才存 blocks。 */
+const hasImage = (blocks) => blocks.some((block) => block.type === 'image');
+
+function appendBlocks(chapter, blocks) {
+  if (!hasImage(blocks)) {
+    const paras = chapter.paras ?? [];
+    if (chapter.blocks !== undefined) {
+      for (const block of chapter.blocks) if (block.type === 'text') paras.push(block.text);
+      delete chapter.blocks;
+    }
+    for (const block of blocks) if (block.type === 'text') paras.push(block.text);
+    if (paras.length > 0) chapter.paras = paras;
+    return;
+  }
+  const merged = chapter.blocks ?? (chapter.paras ?? []).map((text) => ({ type: 'text', text }));
+  delete chapter.paras;
+  merged.push(...blocks);
+  chapter.blocks = merged;
+}
+
 function tocFromNav(html, navPath) {
   const nav = /<nav\b[^>]*(?:epub:)?type\s*=\s*["'][^"']*\btoc\b[^"']*["'][^>]*>([\s\S]*?)<\/nav>/i.exec(html)?.[1] ?? html;
   const toc = [];
@@ -56,8 +77,60 @@ function tocFromNcx(xml, ncxPath) {
 }
 
 /**
+ * 把块序列里的图片 src 落地成 data URI：包内路径去 zip 里读，外链和缺失的丢掉。
+ * 配额对象在整本书里共用，同一张图只扣一次；返回值里不会再留下 zip 路径。
+ * @param {{ type: string, [key: string]: any }[]} blocks
+ * @param {string} basePath 引用这些图片的 xhtml 路径
+ * @param {Map<string, () => Promise<Uint8Array>>} zip
+ * @param {{ remaining: number }} budget
+ */
+export async function embedImages(blocks, basePath, zip, budget = { remaining: IMAGE_BUDGET_BYTES }, cache = new Map()) {
+  const out = [];
+  for (const block of blocks) {
+    if (block.type !== 'image') {
+      out.push(block);
+      continue;
+    }
+    const kind = srcKind(block.path);
+    // 插件不联网：外链一律不读。
+    if (kind === 'remote' || kind === 'none') continue;
+    let src;
+    if (kind === 'data') {
+      src = block.path;
+    } else {
+      const path = resolvePath(basePath, block.path);
+      if (cache.has(path)) {
+        const hit = await cache.get(path);
+        if (hit === undefined) continue;
+        out.push({ type: 'image', src: hit, alt: block.alt });
+        continue;
+      }
+      const pending = (async () => {
+        const read = zip.get(path);
+        if (read === undefined) return undefined;
+        let bytes;
+        try {
+          bytes = await read();
+        } catch {
+          return undefined;
+        }
+        if (bytes.length > IMAGE_MAX_BYTES || bytes.length > budget.remaining) return undefined;
+        budget.remaining -= bytes.length;
+        return dataUriOf(bytes, path);
+      })();
+      cache.set(path, pending);
+      const uri = await pending;
+      if (uri === undefined) continue;
+      src = uri;
+    }
+    out.push({ type: 'image', src, alt: block.alt });
+  }
+  return out;
+}
+
+/**
  * @param {Uint8Array} bytes
- * @returns {Promise<{ title: string, author: string, chapters: { title: string, paras: string[] }[] }>}
+ * @returns {Promise<{ title: string, author: string, chapters: { title: string, blocks: { type: string, [key: string]: any }[] }[] }>}
  */
 export async function parseEpub(bytes) {
   const zip = readZip(bytes);
@@ -99,6 +172,9 @@ export async function parseEpub(bytes) {
   for (const entry of toc) if (!labelOf.has(entry.path)) labelOf.set(entry.path, entry.label);
 
   const chapters = [];
+  // 插图配额和缓存都在整本书里共用：同一张图换个章节再出现时不再读一遍 zip、也不再扣一次配额。
+  const budget = { remaining: IMAGE_BUDGET_BYTES };
+  const imageCache = new Map();
   for (const item of spine) {
     if (navItem && item.path === navItem.path) continue;
     let html;
@@ -107,17 +183,21 @@ export async function parseEpub(bytes) {
     } catch {
       continue;
     }
-    const paras = htmlToParas(html);
-    if (paras.length === 0) continue;
+    const blocks = await embedImages(htmlToBlocks(html), item.path, zip, budget, imageCache);
+    if (blocks.length === 0) continue;
     const label = labelOf.get(item.path);
     const prev = chapters[chapters.length - 1];
     if (label === undefined && labelOf.size > 0 && prev !== undefined) {
-      prev.paras.push(...paras);
+      appendBlocks(prev, blocks);
       continue;
     }
     const title = label ?? (htmlHeading(html) || `第 ${chapters.length + 1} 节`);
-    if (paras[0] === title) paras.shift();
-    chapters.push({ title, paras });
+    // 首段正好是章节标题时去掉，免得标题重复一遍。
+    if (blocks[0]?.type === 'text' && blocks[0].text === title) blocks.shift();
+    if (blocks.length === 0) continue;
+    const chapter = { title };
+    appendBlocks(chapter, blocks);
+    chapters.push(chapter);
   }
   if (chapters.length === 0) throw new Error('epub 中没有可读的正文');
   return { title: xmlText(opf, 'title'), author: xmlText(opf, 'creator'), chapters };

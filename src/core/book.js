@@ -1,6 +1,7 @@
 // 导入入口：文件名 + 字节 → 统一的书籍对象。
 import { decodeText, splitTxt } from './text.js';
 import { parseEpub } from './epub.js';
+import { chapterParas } from './html.js';
 
 export const SUPPORTED_EXTS = ['txt', 'epub'];
 
@@ -48,8 +49,9 @@ export async function importBook(fileName, bytes) {
     throw new Error(`不支持的格式：.${ext}（仅支持 txt / epub）`);
   }
   if (parsed.chapters.length === 0) throw new Error('文件里没有读到正文');
+  // 字数只数文字块，图片不算字。
   let chars = 0;
-  for (const chapter of parsed.chapters) for (const para of chapter.paras) chars += para.length;
+  for (const chapter of parsed.chapters) for (const para of chapterParas(chapter)) chars += para.length;
   return {
     id: `b${fingerprint(bytes)}`,
     title: parsed.title,

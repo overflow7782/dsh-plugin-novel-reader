@@ -10,6 +10,7 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const ORDER = [
   'core/text.js',
   'core/zip.js',
+  'core/image.js',
   'core/html.js',
   'core/epub.js',
   'core/book.js',

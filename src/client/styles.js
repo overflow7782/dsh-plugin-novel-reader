@@ -23,6 +23,12 @@ const CSS = `
 .nr-toolbar-title{flex:1;min-width:0;font-size:13px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .nr-scroll{position:relative;flex:1;min-height:0;overflow-y:auto;padding:14px 22px 28px;scrollbar-width:thin}
 .nr-chapter-title{margin:6px 0 18px;font-size:calc(var(--nr-size) * 1.25);font-weight:600;line-height:1.5;text-align:center}
+/* 正文插图：宽度撑满可用宽度、高度按比例，长条图 / 小图都不会被拉变形或撑破版面。
+   不写死像素，速览窗和侧栏共用这一条，容器多宽就多宽。 */
+.nr-img{display:block;max-width:100%;height:auto;margin:10px auto;border-radius:6px;object-fit:contain;background:color-mix(in srgb,var(--nr-fg) 4%,transparent)}
+/* 速览窗只有一百多像素高。这里不按窗口高度压图片：压到半屏就只剩八十来像素宽，
+   等于看不见。跟正文一样按可用宽度缩、纵向跟着滚，和常见阅读器一个手感。 */
+.nr-peek-body .nr-img{margin:8px auto}
 .nr-para{margin:0 0 var(--nr-gap);font-size:var(--nr-size);line-height:var(--nr-lh);text-indent:var(--nr-indent);text-align:justify;overflow-wrap:anywhere}
 .nr-chapnav{display:flex;justify-content:space-between;gap:8px;margin-top:22px}
 .nr-footer{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;height:28px;padding:0 14px;font-size:12px;border-top:.5px solid color-mix(in srgb,var(--nr-fg) 10%,transparent)}

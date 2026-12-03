@@ -2,6 +2,7 @@
 /* global React, h */
 import { readerStore, importFiles, reportProgress, initReader } from './state.js';
 import { fracAt, scrollTopFor } from '../core/scroll-frac.js';
+import { chapterBlocks } from '../core/html.js';
 import { settingsStore } from './settings.js';
 import { t } from './i18n.js';
 import { PlusIcon } from './icons.js';
@@ -48,8 +49,9 @@ export function useVisible(ref) {
   return visible;
 }
 
+/** 只有文字块参与进度定位：图片块没有 data-i，跳段时跳过它们。 */
 function paraNodes(el) {
-  return el.querySelectorAll('[data-i]');
+  return el.querySelectorAll('p[data-i]');
 }
 
 function scrollToPara(el, para, frac) {
@@ -57,7 +59,7 @@ function scrollToPara(el, para, frac) {
     el.scrollTop = 0;
     return;
   }
-  const node = el.querySelector(`[data-i="${para}"]`);
+  const node = el.querySelector(`p[data-i="${para}"]`);
   el.scrollTop = node === null ? el.scrollHeight : scrollTopFor(node.offsetTop, node.offsetHeight, frac);
 }
 
@@ -105,13 +107,32 @@ export function useChapterScroll(ref, reader, visible) {
   }, []);
 }
 
+/**
+ * 章节正文。epub 里的插图按原顺序插在段落之间；老书只有 paras，走文字块这条分支。
+ * data-i 只给文字块：进度按「第几段字」记，插图多少张都不影响已存的阅读进度。
+ */
 export const ChapterText = React.memo(function ChapterText({ chapter }) {
-  return h(
-    React.Fragment,
-    null,
-    h('h2', { className: 'nr-chapter-title' }, chapter.title),
-    chapter.paras.map((para, i) => h('p', { key: i, className: 'nr-para', 'data-i': i }, para)),
-  );
+  const blocks = chapterBlocks(chapter);
+  let para = -1;
+  const children = blocks.map((block, i) => {
+    if (block.type === 'image') {
+      return h('img', {
+        key: `i${i}`,
+        className: 'nr-img',
+        src: block.src,
+        alt: block.alt ?? '',
+        loading: 'lazy',
+        decoding: 'async',
+        // 图裂了就藏起来，不留一个空白框。不直接 remove：那会让 React 下次 diff 找不到节点。
+        onError: (event) => {
+          event.currentTarget.style.display = 'none';
+        },
+      });
+    }
+    para += 1;
+    return h('p', { key: `p${i}`, className: 'nr-para', 'data-i': para }, block.text);
+  });
+  return h(React.Fragment, null, h('h2', { className: 'nr-chapter-title' }, chapter.title), children);
 });
 
 /** 点击或拖入导入。拖放会 stopPropagation，避免被 DSH 当成会话附件。 */
