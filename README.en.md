@@ -22,6 +22,7 @@ A DeepSeek Harness plugin · read novels in the status bar
 | Feature | Details |
 |---|---|
 | **Peek from the status bar** | The row under the composer (`dock`) gets a book icon. Hover it for a frosted peek window, move away to dismiss, click to pin |
+| **Scroll from the keyboard** | With the pointer over the peek window or its icon, `↑` `↓` nudge the text by a line (`Shift` for five), `PageUp` `PageDown` page, and `Home` `End` jump to the chapter ends; `←` `→` still change chapters |
 | **Move it anywhere** | Hold the icon and drag left or right — it drops into another slot of that row and the controls beside it slide over smoothly. Settings also has an axis to pick the slot |
 | **Resize it** | All four edges and four corners of the peek window resize it, with a live pixel readout; dragging the bottom edge changes the gap above the icon |
 | **Reader in the sidebar** | The "Novels" tab in the right sidebar is a full reader with a shelf and table of contents, `←` `→` to change chapters |
@@ -52,7 +53,7 @@ dsh plugin --profile desktop remove dsh-plugin-novel-reader
 ## Usage
 
 1. Open the right sidebar, click "Novels", then pick or drag in `txt` / `epub` files
-2. Hover the book icon in the status bar for the peek window; click it to pin
+2. Hover the book icon in the status bar for the peek window; click it to pin. Inside it, `↑` `↓` scroll the text and `←` `→` change chapters
 3. Settings → **Novel Reader** to tune fonts, colors, glass, and the peek window's size, position and shortcut
 
 ## Compatibility

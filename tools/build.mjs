@@ -16,6 +16,7 @@ const ORDER = [
   'core/glass.js',
   'core/peek-geom.js',
   'core/scroll-frac.js',
+  'core/key-step.js',
   'client/db.js',
   'client/settings.js',
   'client/i18n.js',
