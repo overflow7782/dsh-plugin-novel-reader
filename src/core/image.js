@@ -21,6 +21,7 @@ export const IMAGE_MIMES = Object.freeze({
   avif: 'image/avif',
 });
 
+const BITMAP_TYPES = new Set(Object.values(IMAGE_MIMES));
 const EXT_RE = /\.([a-z0-9]+)\s*$/i;
 
 /** 路径的小写扩展名（不带点）；没有扩展名时返回空串。 */
@@ -53,6 +54,28 @@ export function isBlockImage(src) {
   if (kind === 'data') return /^data:image\/(?!svg)/i.test(text);
   if (kind === 'path' || kind === 'remote') return imageMime(text) !== '';
   return false;
+}
+
+/** 按解码字节数计算内联图大小，保存时去掉多余的编码字符。 */
+export function parseInlineImage(src) {
+  const comma = src.indexOf(',');
+  if (comma < 0) return null;
+  const header = src.slice(5, comma);
+  const mime = header.split(';', 1)[0].toLowerCase();
+  if (!BITMAP_TYPES.has(mime)) return null;
+
+  const data = src.slice(comma + 1).split('#', 1)[0];
+  const escape = /%([0-9a-f]{2})/gi;
+  if (!/;base64$/i.test(header)) {
+    const bytes = new TextEncoder().encode(data.replace(escape, 'x')).length;
+    return { bytes, src: 'data:' + mime + ',' + data };
+  }
+
+  const payload = data.replace(escape, (_, byte) => String.fromCharCode(parseInt(byte, 16))).replace(/[ \t\n\r\f]/g, '');
+  const encoded = payload.replace(/={1,2}$/, '');
+  if (/[^A-Za-z0-9+/]/.test(encoded) || encoded.length % 4 === 1) return null;
+  if (encoded.length !== payload.length && payload.length % 4 !== 0) return null;
+  return { bytes: Math.floor(encoded.length * 3 / 4), src: 'data:' + mime + ';base64,' + payload };
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

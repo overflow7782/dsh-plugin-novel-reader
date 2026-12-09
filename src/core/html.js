@@ -66,34 +66,49 @@ function bodyOf(html) {
   return body.replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
 }
 
-/**
- * XHTML → 块序列，保持原来的先后顺序：
- * { type: 'text', text } 与 { type: 'image', path, alt }。
- * 图片只认位图（jpg/png/gif/webp/bmp/avif）；svg 矢量图与非图片 src 直接跳过。
- * @returns {{ type: 'text', text: string } | { type: 'image', path: string, alt: string }[]}
- */
-export function htmlToBlocks(html) {
-  const source = bodyOf(html);
+function* imageMatches(source) {
+  for (const match of source.matchAll(IMAGE_TAG_RE)) {
+    const { src, alt } = imageOf(match[1], match[2]);
+    if (!isBlockImage(src)) continue;
+    yield { start: match.index, end: match.index + match[0].length, image: { type: 'image', path: src, alt } };
+  }
+}
+
+function blocksFrom(source, images) {
   const blocks = [];
   let cursor = 0;
   const pushText = (fragment) => {
     for (const line of segmentToLines(fragment)) blocks.push({ type: 'text', text: line });
   };
-  IMAGE_TAG_RE.lastIndex = 0;
-  for (let m = IMAGE_TAG_RE.exec(source); m !== null; m = IMAGE_TAG_RE.exec(source)) {
-    pushText(source.slice(cursor, m.index));
-    cursor = m.index + m[0].length;
-    const { src, alt } = imageOf(m[1], m[2]);
-    if (!isBlockImage(src)) continue;
-    blocks.push({ type: 'image', path: src, alt });
+  for (const { start, end, image } of images) {
+    pushText(source.slice(cursor, start));
+    blocks.push(image);
+    cursor = end;
   }
   pushText(source.slice(cursor));
   return blocks;
 }
 
-/** @returns {string[]} 只要文字，图片被丢掉（进度百分比、字数统计用）。 */
+/** XHTML → 按原顺序排列的文字段和待解析的图片。 */
+export function htmlToBlocks(html) {
+  const source = bodyOf(html);
+  return blocksFrom(source, imageMatches(source));
+}
+
+/** 图片能渲染时才分割正文，跳过的标签仍按普通标签剥掉。 */
+export async function htmlToEmbeddedBlocks(html, embed) {
+  const source = bodyOf(html);
+  const images = [];
+  for (const match of imageMatches(source)) {
+    const image = await embed(match.image);
+    if (image !== undefined) images.push({ start: match.start, end: match.end, image });
+  }
+  return blocksFrom(source, images);
+}
+
+/** @returns {string[]} 忽略图片的正文段落。 */
 export function htmlToParas(html) {
-  return htmlToBlocks(html).filter((block) => block.type === 'text').map((block) => block.text);
+  return segmentToLines(bodyOf(html));
 }
 
 /** 章节里的文字行；老版本存下的书只有 paras，这里一并兼容。 */

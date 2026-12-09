@@ -303,7 +303,7 @@ function PeekPopover({ anchor, onEnter, onLeave, onHide, hold }) {
                     lastManual.current = performance.now();
                   },
                 },
-                h(ChapterText, { chapter }),
+                h(ChapterText, { key: book.id + ':' + index, chapter }),
               ),
         ],
   );

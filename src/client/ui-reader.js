@@ -132,7 +132,7 @@ function ReaderBody({ reader }) {
         else if (event.key === 'ArrowRight') nextChapter();
       },
     },
-    h(ChapterText, { chapter }),
+    h(ChapterText, { key: book.id + ':' + progress.chapter, chapter }),
     h(
       'div',
       { className: 'nr-chapnav' },

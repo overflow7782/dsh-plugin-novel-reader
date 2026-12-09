@@ -1,7 +1,7 @@
 // EPUB 解析：container.xml → OPF（元数据 / manifest / spine）→ 目录（nav 或 NCX）→ 按 spine 读正文。
 import { readZip } from './zip.js';
-import { decodeEntities, htmlHeading, htmlToBlocks } from './html.js';
-import { IMAGE_BUDGET_BYTES, IMAGE_MAX_BYTES, dataUriOf, srcKind } from './image.js';
+import { decodeEntities, htmlHeading, htmlToEmbeddedBlocks } from './html.js';
+import { IMAGE_BUDGET_BYTES, IMAGE_MAX_BYTES, dataUriOf, parseInlineImage, srcKind } from './image.js';
 
 function xmlAttr(tag, name) {
   const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag);
@@ -35,24 +35,16 @@ export function resolvePath(base, rel) {
   return out.join('/');
 }
 
-/** 没有插图的章节照旧只存 paras（和以前一模一样，已存的书不用迁移）；有插图的才存 blocks。 */
-const hasImage = (blocks) => blocks.some((block) => block.type === 'image');
-
+/** 整章没有插图时保留 paras；已有插图的章节继续按块追加。 */
 function appendBlocks(chapter, blocks) {
-  if (!hasImage(blocks)) {
-    const paras = chapter.paras ?? [];
-    if (chapter.blocks !== undefined) {
-      for (const block of chapter.blocks) if (block.type === 'text') paras.push(block.text);
-      delete chapter.blocks;
-    }
-    for (const block of blocks) if (block.type === 'text') paras.push(block.text);
-    if (paras.length > 0) chapter.paras = paras;
-    return;
+  if (chapter.blocks !== undefined) {
+    for (const block of blocks) chapter.blocks.push(block);
+  } else if (blocks.some((block) => block.type === 'image')) {
+    chapter.blocks = chapter.paras.map((text) => ({ type: 'text', text })).concat(blocks);
+    delete chapter.paras;
+  } else {
+    for (const block of blocks) chapter.paras.push(block.text);
   }
-  const merged = chapter.blocks ?? (chapter.paras ?? []).map((text) => ({ type: 'text', text }));
-  delete chapter.paras;
-  merged.push(...blocks);
-  chapter.blocks = merged;
 }
 
 function tocFromNav(html, navPath) {
@@ -76,61 +68,50 @@ function tocFromNcx(xml, ncxPath) {
   return toc;
 }
 
-/**
- * 把块序列里的图片 src 落地成 data URI：包内路径去 zip 里读，外链和缺失的丢掉。
- * 配额对象在整本书里共用，同一张图只扣一次；返回值里不会再留下 zip 路径。
- * @param {{ type: string, [key: string]: any }[]} blocks
- * @param {string} basePath 引用这些图片的 xhtml 路径
- * @param {Map<string, () => Promise<Uint8Array>>} zip
- * @param {{ remaining: number }} budget
- */
+async function readImage(path, zip, budget) {
+  const read = zip.get(path);
+  if (read === undefined) return undefined;
+  let bytes;
+  try {
+    bytes = await read(Math.min(IMAGE_MAX_BYTES, budget.remaining));
+  } catch {
+    return undefined;
+  }
+  budget.remaining -= bytes.length;
+  return dataUriOf(bytes, path);
+}
+
+async function embedImage(block, basePath, zip, budget, cache) {
+  const kind = srcKind(block.path);
+  // 插件不联网：外链一律不读。
+  if (kind === 'remote' || kind === 'none') return undefined;
+  if (kind === 'data') {
+    const image = parseInlineImage(block.path);
+    if (image === null || image.bytes === 0 || image.bytes > IMAGE_MAX_BYTES || image.bytes > budget.remaining) return undefined;
+    budget.remaining -= image.bytes;
+    return { type: 'image', src: image.src, alt: block.alt };
+  }
+
+  const path = resolvePath(basePath, block.path);
+  if (!cache.has(path)) cache.set(path, readImage(path, zip, budget));
+  const src = await cache.get(path);
+  if (src === undefined) return undefined;
+  return { type: 'image', src, alt: block.alt };
+}
+
+/** 把已切分正文中的图片解析为 data URI。 */
 export async function embedImages(blocks, basePath, zip, budget = { remaining: IMAGE_BUDGET_BYTES }, cache = new Map()) {
   const out = [];
   for (const block of blocks) {
-    if (block.type !== 'image') {
-      out.push(block);
-      continue;
-    }
-    const kind = srcKind(block.path);
-    // 插件不联网：外链一律不读。
-    if (kind === 'remote' || kind === 'none') continue;
-    let src;
-    if (kind === 'data') {
-      src = block.path;
-    } else {
-      const path = resolvePath(basePath, block.path);
-      if (cache.has(path)) {
-        const hit = await cache.get(path);
-        if (hit === undefined) continue;
-        out.push({ type: 'image', src: hit, alt: block.alt });
-        continue;
-      }
-      const pending = (async () => {
-        const read = zip.get(path);
-        if (read === undefined) return undefined;
-        let bytes;
-        try {
-          bytes = await read();
-        } catch {
-          return undefined;
-        }
-        if (bytes.length > IMAGE_MAX_BYTES || bytes.length > budget.remaining) return undefined;
-        budget.remaining -= bytes.length;
-        return dataUriOf(bytes, path);
-      })();
-      cache.set(path, pending);
-      const uri = await pending;
-      if (uri === undefined) continue;
-      src = uri;
-    }
-    out.push({ type: 'image', src, alt: block.alt });
+    const embedded = block.type === 'image' ? await embedImage(block, basePath, zip, budget, cache) : block;
+    if (embedded !== undefined) out.push(embedded);
   }
   return out;
 }
 
 /**
  * @param {Uint8Array} bytes
- * @returns {Promise<{ title: string, author: string, chapters: { title: string, blocks: { type: string, [key: string]: any }[] }[] }>}
+ * @returns {Promise<{ title: string, author: string, chapters: ({ title: string, paras: string[] } | { title: string, blocks: { type: string, [key: string]: any }[] })[] }>}
  */
 export async function parseEpub(bytes) {
   const zip = readZip(bytes);
@@ -183,7 +164,7 @@ export async function parseEpub(bytes) {
     } catch {
       continue;
     }
-    const blocks = await embedImages(htmlToBlocks(html), item.path, zip, budget, imageCache);
+    const blocks = await htmlToEmbeddedBlocks(html, (block) => embedImage(block, item.path, zip, budget, imageCache));
     if (blocks.length === 0) continue;
     const label = labelOf.get(item.path);
     const prev = chapters[chapters.length - 1];
@@ -194,8 +175,7 @@ export async function parseEpub(bytes) {
     const title = label ?? (htmlHeading(html) || `第 ${chapters.length + 1} 节`);
     // 首段正好是章节标题时去掉，免得标题重复一遍。
     if (blocks[0]?.type === 'text' && blocks[0].text === title) blocks.shift();
-    if (blocks.length === 0) continue;
-    const chapter = { title };
+    const chapter = { title, paras: [] };
     appendBlocks(chapter, blocks);
     chapters.push(chapter);
   }
