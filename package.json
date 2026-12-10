@@ -37,7 +37,8 @@
     "check": "node tools/build.mjs && node --check lib/client.js && node --test test/*.test.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22",
+    "dsh": ">=0.2.1-rc.1"
   },
   "dsh": {
     "bundle": {
